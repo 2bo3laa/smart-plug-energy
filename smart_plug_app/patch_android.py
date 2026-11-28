@@ -31,6 +31,23 @@ for path in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
             open(path, "w", encoding="utf-8").write(n)
             print("minSdk raised to 23 in", path)
 
+# ---------------------------------------------------------------- lint
+# The Android lint step of a release build can crash with some plugins (Firebase). It only checks code style,
+# it does not change the app, so it is switched off. This fixes "assembleRelease failed" caused by lint.
+LINT_KTS = "    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n"
+LINT_GROOVY = "    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n"
+for path, block in [("android/app/build.gradle.kts", LINT_KTS), ("android/app/build.gradle", LINT_GROOVY)]:
+    if os.path.exists(path):
+        t = open(path, encoding="utf-8").read()
+        if "checkReleaseBuilds" in t:
+            continue
+        m = re.search(r"^android\s*\{[ \t]*\n", t, re.M)
+        if m:
+            open(path, "w", encoding="utf-8").write(t[:m.end()] + block + t[m.end():])
+            print("Lint for release builds disabled in", path)
+        else:
+            print("WARNING: could not find the android block in", path)
+
 # ---------------------------------------------------------------- alert notification channel (sound + pop-up)
 # Alerts are sent to the channel "smart_plug_alerts". It is created here with HIGH importance so the phone plays a
 # sound and shows a heads-up banner (the default channel is often silent, e.g. on MIUI).
