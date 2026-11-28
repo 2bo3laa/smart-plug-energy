@@ -431,4 +431,10 @@ const Map<String, String> kAr = {
   'Code sent to your email': 'الكود اتبعت على إيميلك',
   'Enter your email and password, or the code': 'اكتب الإيميل وكلمة السر، أو الكود',
   'Please wait a minute before asking for another code': 'استنى دقيقة قبل ما تطلب كود تاني',
+  'Connection details': 'بيانات ربط الجهاز',
+  'Put these values in the ESP32 code. Keep the key secret: anyone who has it can send readings for this device.': 'حط القيم دي في كود الـ ESP32. وخلّي المفتاح سر: أي حد معاه يقدر يبعت قراءات للجهاز ده.',
+  'Device ID': 'رقم الجهاز',
+  'Device key': 'مفتاح الجهاز',
+  'Server address': 'عنوان السيرفر',
+  'Copied': 'اتنسخ',
 };

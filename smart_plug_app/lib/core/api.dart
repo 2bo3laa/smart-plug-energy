@@ -219,6 +219,8 @@ class Api {
   Future<List<CatalogModel>> catalogModels(String type, String brand) async =>
       ((await _send('GET', '/catalog/models?type=${Uri.encodeQueryComponent(type)}&brand=${Uri.encodeQueryComponent(brand)}'))['models'] as List)
           .map((e) => CatalogModel.fromJson(e)).toList();
+  /// The id and secret key the ESP32 firmware needs for this device (owner only).
+  Future<Map<String, dynamic>> deviceConnection(int id) async => Map<String, dynamic>.from(await _send('GET', '/devices/$id/connection'));
   Future<void> deleteDevice(int id) => _send('DELETE', '/devices/$id');
   Future<Device> toggleDevice(int id) async => Device.fromJson((await _send('POST', '/devices/$id/toggle'))['device']);
 

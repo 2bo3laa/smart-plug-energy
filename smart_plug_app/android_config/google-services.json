@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "678948722745",
-    "project_id": "smart-energy-77a8a",
-    "storage_bucket": "smart-energy-77a8a.firebasestorage.app"
+    "project_number": "976493330851",
+    "project_id": "smart-energy-ae99d",
+    "storage_bucket": "smart-energy-ae99d.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:678948722745:android:5ffcceefce0a9d0c1ad5e8",
+        "mobilesdk_app_id": "1:976493330851:android:d5f001c6512ef7a6901a16",
         "android_client_info": {
           "package_name": "com.example.smart_plug_app"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyD7jo6oxBD2iKJ5bIpmyei4bRjVj0sYWvU"
+          "current_key": "AIzaSyAY6d8LTQ3bWsQ0PF_-T8Ev_GwJWOl6Ups"
         }
       ],
       "services": {

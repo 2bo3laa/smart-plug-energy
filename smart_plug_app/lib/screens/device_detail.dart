@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart' hide Text, Threshold;
 import '../core/i18n.dart';
 import '../core/api.dart';
@@ -101,6 +102,56 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     }
   }
 
+  /// Shows what the ESP32 firmware needs for this device: its id, its secret key and the server address.
+  Future<void> _connectHardware() async {
+    Map<String, dynamic> c;
+    try {
+      c = await Api.i.deviceConnection(widget.deviceId);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message, error: true);
+      return;
+    }
+    if (!mounted) return;
+    Widget row(BuildContext ctx, String label, String value) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: const TextStyle(fontSize: 11, color: C.text3)),
+                const SizedBox(height: 2),
+                SelectableText(value, style: const TextStyle(fontSize: 12.5, color: C.text1, fontWeight: FontWeight.w600)),
+              ]),
+            ),
+            IconButton(
+              icon: const Icon(Icons.copy_rounded, size: 18, color: C.blue),
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: value));
+                if (ctx.mounted) toast(ctx, 'Copied');
+              },
+            ),
+          ]),
+        );
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: C.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Connection details', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Put these values in the ESP32 code. Keep the key secret: anyone who has it can send readings for this device.',
+                style: TextStyle(fontSize: 12, color: C.text2, height: 1.5)),
+            const SizedBox(height: 14),
+            row(ctx, 'Device ID', '${c['deviceId']}'),
+            row(ctx, 'Device key', '${c['deviceKey']}'),
+            row(ctx, 'Server address', Api.i.baseUrl),
+          ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ),
+    );
+  }
+
   Future<void> _editThreshold() async {
     final ctrl = TextEditingController(text: _th == null ? '' : _th!.limit.toStringAsFixed(0));
     bool active = _th?.isActive ?? true;
@@ -156,9 +207,10 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                   : PopupMenuButton<String>(
                       color: C.card,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      onSelected: (v) => v == 'edit' ? _edit() : _delete(),
+                      onSelected: (v) => v == 'edit' ? _edit() : v == 'hardware' ? _connectHardware() : _delete(),
                       itemBuilder: (_) => const [
                         PopupMenuItem(value: 'edit', child: Text('Edit device')),
+                        PopupMenuItem(value: 'hardware', child: Text('Connection details')),
                         PopupMenuItem(value: 'delete', child: Text('Remove device', style: TextStyle(color: C.red))),
                       ],
                       child: const IconBtn(Icons.more_horiz_rounded, null),
