@@ -245,6 +245,16 @@ public class DevicesController : ControllerBase
         return Ok(new RelayCommandDto(command));
     }
 
+    // GET /api/devices/{id}/connection  (owner only: the two values the ESP32 firmware needs - its id and its secret key)
+    [HttpGet("{id:int}/connection")]
+    public async Task<IActionResult> GetConnection(int id)
+    {
+        var userId = User.GetUserId();
+        var device = await _db.Devices.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id && d.UserId == userId);
+        if (device == null) return NotFound(new { error = "Device not found" });
+        return Ok(new { deviceId = device.Id, deviceKey = device.DeviceKey });
+    }
+
     // ---- Thresholds (FR9) ----
 
     [HttpGet("{id:int}/threshold")]
