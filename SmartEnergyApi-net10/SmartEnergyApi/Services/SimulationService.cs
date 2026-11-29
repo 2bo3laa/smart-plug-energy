@@ -26,7 +26,8 @@ public class SimulationService
     {
         _db = db;
         _readings = readings;
-        Enabled = !string.Equals(config["Demo:SimulateDevices"], "false", StringComparison.OrdinalIgnoreCase);
+        // Off unless Demo:SimulateDevices is explicitly "true": devices only show what real hardware (ESP32) sends.
+        Enabled = string.Equals(config["Demo:SimulateDevices"], "true", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task TickAsync(int userId)
