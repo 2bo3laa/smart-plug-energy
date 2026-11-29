@@ -29,5 +29,5 @@ jobs:
           fi
           echo "Sending $PERIOD reports"
           curl -fsS --max-time 180 --retry 2 --retry-delay 20 -X POST \
-            "https://smart-plug.runasp.net/api/reports/run?period=$PERIOD" \
+            "http://smart-plug.runasp.net/api/reports/run?period=$PERIOD" \
             -H "X-Cron-Key: $CRON_KEY"
