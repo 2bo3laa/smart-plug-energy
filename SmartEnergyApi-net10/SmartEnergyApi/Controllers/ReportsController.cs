@@ -66,6 +66,38 @@ public class ReportsController : ControllerBase
         return Ok(new { message = "Report sent" });
     }
 
+    // POST /api/reports/pdf-link  { period, lang }  -> { token }  (the app opens /api/reports/pdf/{token} in the browser to download)
+    [HttpPost("pdf-link")]
+    public IActionResult PdfLink(SendReportNowRequest req)
+    {
+        var period = req.Period == "monthly" ? "monthly" : "weekly";
+        var lang = req.Lang == "ar" ? "ar" : "en";
+        return Ok(new { token = _reports.CreatePdfToken(User.GetUserId(), period, lang) });
+    }
+
+    // GET /api/reports/pdf/{token}  -> the PDF file (link valid for 5 minutes; monthly = this month so far)
+    [HttpGet("pdf/{token}")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Pdf(string token)
+    {
+        if (!_reports.TryReadPdfToken(token, out var userId, out var period, out var lang))
+        {
+            return BadRequest(new { error = "This download link is not valid or has expired" });
+        }
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId && u.DeletedAt == null);
+        if (user == null) return NotFound(new { error = "User not found" });
+        try
+        {
+            var (name, bytes) = await _reports.BuildPdfAsync(user, period, lang);
+            Response.Headers.CacheControl = "no-store";
+            return File(bytes, "application/pdf", name);
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new { error = "Could not build the PDF: " + ex.Message });
+        }
+    }
+
     // POST /api/reports/run?period=weekly|monthly   (called by the scheduled GitHub workflow, header X-Cron-Key)
     [HttpPost("run")]
     [AllowAnonymous]

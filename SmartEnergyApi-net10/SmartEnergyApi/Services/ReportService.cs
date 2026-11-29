@@ -1,9 +1,13 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Net;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using SmartEnergyApi.Data;
 using SmartEnergyApi.Models;
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
+using QuestPDF.Infrastructure;
 
 namespace SmartEnergyApi.Services;
 
@@ -15,9 +19,13 @@ public class ReportService
     private readonly CardService _card;
     private readonly EmailService _email;
     private readonly int _utcOffset;
+    private readonly ILogger<ReportService> _log;
+    private readonly byte[] _linkKey;
 
-    public ReportService(AppDbContext db, TariffService tariff, CardService card, EmailService email, IConfiguration config)
+    public ReportService(AppDbContext db, TariffService tariff, CardService card, EmailService email, IConfiguration config, ILogger<ReportService> log)
     {
+        _log = log;
+        _linkKey = Encoding.UTF8.GetBytes((config["Jwt:Secret"] ?? "smart-energy") + "|pdf-link");
         _db = db;
         _tariff = tariff;
         _card = card;
@@ -50,8 +58,55 @@ public class ReportService
     public async Task SendReportAsync(User user, string period, bool mtd, string lang)
     {
         var data = await CollectAsync(user, period, mtd);
-        var (subject, html) = Render(data, lang);
-        await _email.SendAsync(user.Email, subject, html);
+        // The same report is also attached as a PDF. If the PDF cannot be built, the e-mail is still sent without it.
+        byte[]? pdf = null;
+        try { pdf = RenderPdf(data, lang); }
+        catch (Exception ex) { _log.LogWarning(ex, "Could not build the PDF report"); }
+        var (subject, html) = Render(data, lang, pdf != null);
+        await _email.SendAsync(user.Email, subject, html,
+            pdf == null ? null : new EmailAttachment(PdfFileName(data), pdf, "application/pdf"));
+    }
+
+    /// <summary>The PDF report for the app's download button (monthly = this month so far).</summary>
+    public async Task<(string FileName, byte[] Bytes)> BuildPdfAsync(User user, string period, string lang)
+    {
+        var data = await CollectAsync(user, period, mtd: true);
+        return (PdfFileName(data), RenderPdf(data, lang));
+    }
+
+    private string PdfFileName(ReportData d) =>
+        "energy-report-" + d.Period + "-" + Local(d.End).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".pdf";
+
+    // ---- short-lived download links: the app asks for a token, then opens /api/reports/pdf/{token} in the browser ----
+    public string CreatePdfToken(int userId, string period, string lang)
+    {
+        var exp = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();
+        var payload = Base64Url(Encoding.UTF8.GetBytes($"{userId}|{period}|{lang}|{exp}"));
+        return payload + "." + Base64Url(HMACSHA256.HashData(_linkKey, Encoding.UTF8.GetBytes(payload)));
+    }
+
+    public bool TryReadPdfToken(string? token, out int userId, out string period, out string lang)
+    {
+        userId = 0; period = "weekly"; lang = "en";
+        var parts = (token ?? "").Split('.');
+        if (parts.Length != 2) return false;
+        var expected = Base64Url(HMACSHA256.HashData(_linkKey, Encoding.UTF8.GetBytes(parts[0])));
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(parts[1]))) return false;
+        string text;
+        try { text = Encoding.UTF8.GetString(FromBase64Url(parts[0])); } catch { return false; }
+        var f = text.Split('|');
+        if (f.Length != 4 || !int.TryParse(f[0], out userId) || !long.TryParse(f[3], out var exp)) return false;
+        if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() > exp) return false;
+        period = f[1] == "monthly" ? "monthly" : "weekly";
+        lang = f[2] == "ar" ? "ar" : "en";
+        return true;
+    }
+
+    private static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    private static byte[] FromBase64Url(string s)
+    {
+        s = s.Replace('-', '+').Replace('_', '/');
+        return Convert.FromBase64String(s.PadRight(s.Length + (4 - s.Length % 4) % 4, '='));
     }
 
     private async Task<ReportData> CollectAsync(User user, string period, bool mtd)
@@ -143,7 +198,7 @@ public class ReportService
     private static string N(double v, string f = "0.00") => v.ToString(f, CultureInfo.InvariantCulture);
     private static string E(string s) => WebUtility.HtmlEncode(s);
 
-    private (string Subject, string Html) Render(ReportData d, string lang)
+    private (string Subject, string Html) Render(ReportData d, string lang, bool hasPdf = false)
     {
         var ar = lang == "ar";
         string T(string en, string arText) => ar ? arText : en;
@@ -212,8 +267,138 @@ public class ReportService
         if (d.HasCard)
             sb.Append($"<div style=\"font-size:13px;margin-top:4px\">{E(T("Card balance left", "المتبقي في الكارت"))}: <b>{N(d.CardBalance)} {E(T("EGP", "جنيه"))}</b></div>");
 
+        if (hasPdf)
+            sb.Append($"<p style=\"font-size:12px;color:#374151;margin-top:16px\">{E(T("The same report is attached to this e-mail as a PDF.", "نسخة PDF من نفس التقرير مرفقة بهذه الرسالة."))}</p>");
         sb.Append($"<p style=\"font-size:11px;color:#9ca3af;margin-top:20px\">{E(T("Estimates based on your plug readings, not an official bill.", "تقديرات مبنية على قراءات الفيشات وليست فاتورة رسمية."))}</p>");
         sb.Append("</div></div>");
         return (subject, sb.ToString());
+    }
+
+    // ---------------- PDF ----------------
+    private static IContainer PdfHead(IContainer c) => c.Background("#eff6ff").Padding(6).DefaultTextStyle(x => x.SemiBold());
+    private static IContainer PdfCell(IContainer c) => c.BorderBottom(1).BorderColor("#e5e7eb").Padding(6);
+
+    private byte[] RenderPdf(ReportData d, string lang)
+    {
+        QuestPDF.Settings.License = LicenseType.Community;
+        var ar = lang == "ar";
+        string T(string en, string arText) => ar ? arText : en;
+        var kwhU = T("kWh", "ك.و.س");
+        var egp = T("EGP", "جنيه");
+        var title = d.Period == "weekly"
+            ? T("Your weekly energy report", "تقرير الاستهلاك الأسبوعي")
+            : T("Your monthly energy report", "تقرير الاستهلاك الشهري");
+        var range = Local(d.Start).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " - " + Local(d.End).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        return Document.Create(doc =>
+        {
+            doc.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.Margin(36);
+                page.DefaultTextStyle(x => x.FontFamily("Arial").FontSize(11).FontColor("#111827"));
+                if (ar) page.ContentFromRightToLeft(); else page.ContentFromLeftToRight();
+
+                page.Header().Column(h =>
+                {
+                    h.Item().Text("Smart Energy").FontSize(10).FontColor("#6b7280");
+                    h.Item().Text(title).FontSize(22).Bold().FontColor("#0b2a4a");
+                    h.Item().PaddingBottom(8).Text(T("Period", "الفترة") + ": " + range).FontSize(10).FontColor("#6b7280");
+                });
+
+                page.Content().PaddingVertical(8).Column(col =>
+                {
+                    col.Spacing(14);
+
+                    col.Item().Row(row =>
+                    {
+                        row.RelativeItem().Background("#eff6ff").Padding(14).Column(c =>
+                        {
+                            c.Item().Text(T("Total consumption", "إجمالي الاستهلاك")).FontSize(10).FontColor("#6b7280");
+                            c.Item().Text(N(d.Kwh) + " " + kwhU).FontSize(20).Bold().FontColor("#1d4ed8");
+                            if (d.PrevKwh > 0)
+                            {
+                                var pct = (d.Kwh - d.PrevKwh) / d.PrevKwh * 100;
+                                c.Item().Text((pct > 0 ? "+" : "-") + N(Math.Abs(pct), "0") + "% " + T("vs previous period", "مقارنة بالفترة السابقة"))
+                                    .FontSize(10).FontColor(pct > 0 ? "#dc2626" : "#16a34a");
+                            }
+                        });
+                        row.ConstantItem(12);
+                        row.RelativeItem().Background("#ecfdf5").Padding(14).Column(c =>
+                        {
+                            c.Item().Text(T("Estimated cost", "التكلفة التقديرية")).FontSize(10).FontColor("#6b7280");
+                            c.Item().Text(N(d.Cost) + " " + egp).FontSize(20).Bold().FontColor("#047857");
+                        });
+                    });
+
+                    if (d.Kwh <= 0)
+                    {
+                        col.Item().Text(T("No consumption was recorded in this period.", "لا يوجد استهلاك مسجّل في هذه الفترة.")).FontColor("#6b7280");
+                    }
+                    else
+                    {
+                        col.Item().Text(T("By device", "حسب الجهاز")).FontSize(14).Bold();
+                        col.Item().Table(t =>
+                        {
+                            t.ColumnsDefinition(c => { c.RelativeColumn(4); c.RelativeColumn(2); c.RelativeColumn(2); c.RelativeColumn(1); });
+                            t.Header(h =>
+                            {
+                                h.Cell().Element(PdfHead).Text(T("Device", "الجهاز"));
+                                h.Cell().Element(PdfHead).Text(kwhU);
+                                h.Cell().Element(PdfHead).Text(T("Cost (EGP)", "التكلفة (جنيه)"));
+                                h.Cell().Element(PdfHead).Text("%");
+                            });
+                            foreach (var r in d.Devices)
+                            {
+                                var share = r.Kwh / d.Kwh;
+                                var name = r.Room.Length > 0 ? r.Name + " - " + r.Room : r.Name;
+                                t.Cell().Element(PdfCell).Text(name);
+                                t.Cell().Element(PdfCell).Text(N(r.Kwh));
+                                t.Cell().Element(PdfCell).Text(N(d.Cost * share));
+                                t.Cell().Element(PdfCell).Text(N(share * 100, "0") + "%");
+                            }
+                        });
+
+                        col.Item().Text(d.Period == "weekly" ? T("By day", "حسب اليوم") : T("By week", "حسب الأسبوع")).FontSize(14).Bold();
+                        var max = Math.Max(d.Buckets.Max(b => b.Kwh), 0.0001);
+                        col.Item().Column(bc =>
+                        {
+                            foreach (var b in d.Buckets)
+                            {
+                                var w = Math.Clamp((int)Math.Round(b.Kwh / max * 100), 1, 99);
+                                bc.Item().PaddingVertical(3).Row(r =>
+                                {
+                                    r.ConstantItem(120).Text(b.Label.Replace("→", "-")).FontColor("#6b7280");
+                                    r.RelativeItem().PaddingTop(4).Row(bar =>
+                                    {
+                                        bar.RelativeItem(w).Height(8).Background("#3b82f6");
+                                        bar.RelativeItem(100 - w).Height(8);
+                                    });
+                                    r.ConstantItem(90).PaddingHorizontal(6).Text(N(b.Kwh) + " " + kwhU);
+                                });
+                            }
+                        });
+                    }
+
+                    col.Item().Text(T("Your tariff", "تعريفتك")).FontSize(14).Bold();
+                    col.Item().Text(T("Tariff tier", "شريحة التعريفة") + " " + d.Tier + " - " + N(d.TierPrice) + " " + T("EGP/kWh", "جنيه/ك.و.س"));
+                    if (d.HasCard)
+                        col.Item().Text(T("Card balance left", "المتبقي في الكارت") + ": " + N(d.CardBalance) + " " + egp).SemiBold();
+                });
+
+                page.Footer().Column(f =>
+                {
+                    f.Item().AlignCenter().Text(T("Estimates based on your plug readings, not an official bill.", "تقديرات مبنية على قراءات الفيشات وليست فاتورة رسمية."))
+                        .FontSize(9).FontColor("#9ca3af");
+                    f.Item().AlignCenter().Text(t =>
+                    {
+                        t.DefaultTextStyle(x => x.FontSize(9).FontColor("#9ca3af"));
+                        t.CurrentPageNumber();
+                        t.Span(" / ");
+                        t.TotalPages();
+                    });
+                });
+            });
+        }).GeneratePdf();
     }
 }

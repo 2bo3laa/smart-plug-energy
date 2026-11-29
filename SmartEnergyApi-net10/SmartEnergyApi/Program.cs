@@ -180,6 +180,25 @@ using (var scope = app.Services.CreateScope())
             services.GetRequiredService<ILogger<Program>>().LogError(ex, "Could not create the Backups table.");
         }
 
+        // PendingDevices table: real plugs that announced themselves and wait to be added from the app.
+        try
+        {
+            if (context.Database.IsSqlite())
+            {
+                context.Database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS \"PendingDevices\" (\"Id\" INTEGER NOT NULL CONSTRAINT \"PK_PendingDevices\" PRIMARY KEY AUTOINCREMENT, \"ChipId\" TEXT NOT NULL, \"Secret\" TEXT NOT NULL, \"Rssi\" INTEGER NOT NULL, \"LastSeenAt\" TEXT NOT NULL, \"ClaimedDeviceId\" INTEGER NULL, \"ClaimedAt\" TEXT NULL)");
+                context.Database.ExecuteSqlRaw("CREATE UNIQUE INDEX IF NOT EXISTS \"IX_PendingDevices_ChipId\" ON \"PendingDevices\" (\"ChipId\")");
+            }
+            else
+            {
+                context.Database.ExecuteSqlRaw("IF OBJECT_ID(N'[PendingDevices]', N'U') IS NULL CREATE TABLE [PendingDevices] ([Id] int IDENTITY(1,1) NOT NULL CONSTRAINT [PK_PendingDevices] PRIMARY KEY, [ChipId] nvarchar(20) NOT NULL, [Secret] nvarchar(64) NOT NULL, [Rssi] int NOT NULL, [LastSeenAt] datetime2 NOT NULL, [ClaimedDeviceId] int NULL, [ClaimedAt] datetime2 NULL)");
+                context.Database.ExecuteSqlRaw("IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_PendingDevices_ChipId') CREATE UNIQUE INDEX [IX_PendingDevices_ChipId] ON [PendingDevices] ([ChipId])");
+            }
+        }
+        catch (Exception ex)
+        {
+            services.GetRequiredService<ILogger<Program>>().LogError(ex, "Could not create the PendingDevices table.");
+        }
+
         SeedData.SeedDefaultTariffTiers(context);
 
         // Appliance catalogue (types/brands/models). Its schema patch is SQLite-specific;

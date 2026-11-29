@@ -19,6 +19,7 @@ public class AppDbContext : DbContext
     public DbSet<ApplianceType> ApplianceTypes => Set<ApplianceType>();
     public DbSet<CatalogItem> CatalogItems => Set<CatalogItem>();
     public DbSet<Backup> Backups => Set<Backup>();
+    public DbSet<PendingDevice> PendingDevices => Set<PendingDevice>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -77,6 +78,8 @@ public class AppDbContext : DbContext
             .HasForeignKey(b => b.UserId)
             .OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<Backup>().HasIndex(b => new { b.UserId, b.CreatedAt });
+
+        modelBuilder.Entity<PendingDevice>().HasIndex(p => p.ChipId).IsUnique();
 
         modelBuilder.Entity<PasswordReset>()
             .HasOne(p => p.User)

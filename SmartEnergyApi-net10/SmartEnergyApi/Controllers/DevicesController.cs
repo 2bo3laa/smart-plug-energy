@@ -64,15 +64,61 @@ public class DevicesController : ControllerBase
         ));
     }
 
-    // GET /api/devices/scan  (mock nearby-device discovery for the Add Device screen)
+    // GET /api/devices/scan  (real plugs that are on, online and not added yet: the ones that announced themselves in the last seconds)
     [HttpGet("scan")]
-    public IActionResult Scan()
+    public async Task<IActionResult> Scan()
     {
-        return Ok(new ScanResponse(new List<ScanResultDto>
+        var cutoff = DateTime.UtcNow.AddSeconds(-45);
+        var pending = await _db.PendingDevices.AsNoTracking()
+            .Where(p => p.ClaimedDeviceId == null && p.LastSeenAt > cutoff)
+            .OrderByDescending(p => p.Rssi).ToListAsync();
+        var found = pending.Select(p => new ScanResultDto(
+            p.ChipId,
+            "Smart Plug " + p.ChipId[^4..],
+            p.Rssi >= -60 ? "Strong signal" : p.Rssi >= -75 ? "Medium signal" : "Weak signal")).ToList();
+        return Ok(new ScanResponse(found));
+    }
+
+    // POST /api/devices/announce  { chipId, secret, rssi }   (called by the ESP32 itself until it is added from the app)
+    // Answers { claimed:false } while it waits, and { claimed:true, deviceId, deviceKey } once a user added it.
+    [HttpPost("announce")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Announce(AnnounceRequest req)
+    {
+        var chip = (req.ChipId ?? "").Trim().ToUpperInvariant();
+        var secret = (req.Secret ?? "").Trim();
+        if (chip.Length != 12 || !chip.All(Uri.IsHexDigit) || secret.Length < 8 || secret.Length > 64)
         {
-            new("scan-04", "Smart Plug 04", "Strong signal"),
-            new("scan-05", "Smart Plug 05", "Medium signal"),
-        }));
+            return BadRequest(new { error = "chipId and secret are required" });
+        }
+
+        var now = DateTime.UtcNow;
+        var p = await _db.PendingDevices.FirstOrDefaultAsync(x => x.ChipId == chip);
+        if (p == null)
+        {
+            _db.PendingDevices.Add(new PendingDevice { ChipId = chip, Secret = secret, Rssi = req.Rssi, LastSeenAt = now });
+            await _db.SaveChangesAsync();
+            return Ok(new { claimed = false });
+        }
+        if (p.Secret != secret) return Conflict(new { error = "This chip is already registered" });
+
+        // Its device was deleted in the app: the plug can be added again.
+        if (p.ClaimedDeviceId != null && !await _db.Devices.AnyAsync(d => d.Id == p.ClaimedDeviceId))
+        {
+            p.ClaimedDeviceId = null;
+            p.ClaimedAt = null;
+        }
+        p.LastSeenAt = now;
+        p.Rssi = req.Rssi;
+        await _db.SaveChangesAsync();
+
+        // The key is handed to the plug for 15 minutes after the user added it (it normally takes a few seconds).
+        if (p.ClaimedDeviceId != null && p.ClaimedAt != null && now - p.ClaimedAt < TimeSpan.FromMinutes(15))
+        {
+            var dev = await _db.Devices.AsNoTracking().FirstOrDefaultAsync(d => d.Id == p.ClaimedDeviceId);
+            if (dev != null) return Ok(new { claimed = true, deviceId = dev.Id, deviceKey = dev.DeviceKey });
+        }
+        return Ok(new { claimed = false });
     }
 
     // GET /api/devices/{id}
@@ -95,6 +141,15 @@ public class DevicesController : ControllerBase
             return BadRequest(new { error = "name and room are required" });
         }
 
+        // A device can only be added from a real plug found by the scan.
+        var pairId = (req.PairId ?? "").Trim().ToUpperInvariant();
+        if (pairId.Length == 0) return BadRequest(new { error = "Pick a plug from the scan list" });
+        var pending = await _db.PendingDevices.FirstOrDefaultAsync(p => p.ChipId == pairId);
+        if (pending == null || pending.ClaimedDeviceId != null || DateTime.UtcNow - pending.LastSeenAt > TimeSpan.FromMinutes(5))
+        {
+            return BadRequest(new { error = "That plug is no longer available. Scan again" });
+        }
+
         var type = Clean(req.Type);
         if (!await KnownType(type)) return BadRequest(new { error = "Unknown appliance type" });
 
@@ -103,6 +158,9 @@ public class DevicesController : ControllerBase
             Type = type, Brand = Clean(req.Brand), Model = Clean(req.Model),
             RatedWatts = (req.RatedWatts is > 0 and <= 20000) ? req.RatedWatts : null };
         _db.Devices.Add(device);
+        await _db.SaveChangesAsync();
+        pending.ClaimedDeviceId = device.Id;
+        pending.ClaimedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
         return StatusCode(201, new { device = ToDto(device) });
     }

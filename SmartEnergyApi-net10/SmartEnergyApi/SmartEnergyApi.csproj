@@ -26,6 +26,9 @@
     <!-- Password hashing (same bcrypt algorithm the Node backend used) -->
     <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
 
+    <!-- PDF reports (Community license: free for small projects). Uses the system fonts of the server (Arial) so Arabic works. -->
+    <PackageReference Include="QuestPDF" Version="2025.*" />
+
     <!-- Swagger / OpenAPI for interactive API docs -->
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
   </ItemGroup>
