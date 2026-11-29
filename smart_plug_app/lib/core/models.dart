@@ -49,12 +49,6 @@ class DeviceList {
       );
 }
 
-class ScanResult {
-  final String tempId, name, signal;
-  ScanResult(this.tempId, this.name, this.signal);
-  factory ScanResult.fromJson(Map<String, dynamic> j) =>
-      ScanResult(j['tempId'] ?? '', j['name'] ?? '', j['signal'] ?? '');
-}
 
 class Schedule {
   final int id, deviceId;
@@ -305,4 +299,12 @@ class BackupList {
   BackupList(this.items, this.max);
   factory BackupList.fromJson(Map<String, dynamic> j) =>
       BackupList(((j['backups'] ?? []) as List).map((e) => BackupItem.fromJson(e)).toList(), j['max'] ?? 5);
+}
+
+
+class ScanResult {
+  final String tempId, name, signal;
+  ScanResult(this.tempId, this.name, this.signal);
+  factory ScanResult.fromJson(Map<String, dynamic> j) =>
+      ScanResult(j['tempId'] ?? '', j['name'] ?? '', j['signal'] ?? '');
 }

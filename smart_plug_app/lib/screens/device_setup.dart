@@ -10,8 +10,10 @@ import 'appliance_selector.dart';
 /// Add a new device, or (when [editing] is given) edit an existing one.
 class DeviceSetupScreen extends StatefulWidget {
   final String? suggestedName;
+  /// Id of the real plug picked in the scan (needed to add a new device).
+  final String? pairId;
   final Device? editing;
-  const DeviceSetupScreen({super.key, this.suggestedName, this.editing});
+  const DeviceSetupScreen({super.key, this.suggestedName, this.pairId, this.editing});
   @override
   State<DeviceSetupScreen> createState() => _DeviceSetupScreenState();
 }
@@ -120,7 +122,7 @@ class _DeviceSetupScreenState extends State<DeviceSetupScreen> {
             type: _type ?? '', brand: _brand ?? '', model: _model ?? '');
       } else {
         await Api.i.createDevice(name, _room,
-            ratedWatts: (w != null && w > 0) ? w : null, type: _type, brand: _brand, model: _model);
+            ratedWatts: (w != null && w > 0) ? w : null, type: _type, brand: _brand, model: _model, pairId: widget.pairId);
       }
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {

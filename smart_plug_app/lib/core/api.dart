@@ -35,7 +35,7 @@ class Api {
       if (u.host == 'localhost' || u.host == '127.0.0.1') return 'http://localhost:4000/api';
       return '${u.origin}/api';
     }
-    return 'https://smart-plug.runasp.net/api';
+    return 'http://smart-plug.runasp.net/api';
   }
 
   String baseUrl = defaultBaseUrl;
@@ -186,10 +186,12 @@ class Api {
   // ---- devices ----
   Future<DeviceList> devices() async => DeviceList.fromJson(await _send('GET', '/devices'));
   Future<Device> device(int id) async => Device.fromJson((await _send('GET', '/devices/$id'))['device']);
+  /// Real plugs that are on and waiting to be added (they announce themselves to the server).
   Future<List<ScanResult>> scan() async =>
       ((await _send('GET', '/devices/scan'))['found'] as List).map((e) => ScanResult.fromJson(e)).toList();
+
   Future<Device> createDevice(String name, String room,
-          {double? ratedWatts, String? type, String? brand, String? model}) async =>
+          {double? ratedWatts, String? type, String? brand, String? model, String? pairId}) async =>
       Device.fromJson((await _send('POST', '/devices', {
         'name': name,
         'room': room,
@@ -197,6 +199,7 @@ class Api {
         if (type != null) 'type': type,
         if (brand != null) 'brand': brand,
         if (model != null) 'model': model,
+        if (pairId != null) 'pairId': pairId,
       }))['device']);
   /// Pass ratedWatts = 0 to clear the rated power. Pass '' for type/brand/model to clear them.
   Future<Device> updateDevice(int id,
@@ -299,6 +302,10 @@ class Api {
   Future<Map<String, dynamic>> reportSettings() async => Map<String, dynamic>.from(await _send('GET', '/reports/settings'));
   Future<Map<String, dynamic>> saveReportSettings(bool weekly, bool monthly, String lang) async =>
       Map<String, dynamic>.from(await _send('PUT', '/reports/settings', {'weekly': weekly, 'monthly': monthly, 'lang': lang}));
+  /// A short-lived link to download the PDF report: open reportPdfUrl(token) in the browser.
+  Future<String> reportPdfToken(String period, String lang) async =>
+      (await _send('POST', '/reports/pdf-link', {'period': period, 'lang': lang}))['token'].toString();
+  String reportPdfUrl(String token) => '$baseUrl/reports/pdf/$token';
   Future<void> sendReportNow(String period, String lang) => _send('POST', '/reports/send-now', {'period': period, 'lang': lang});
 
   Future<void> googleLogin(String idToken) async {

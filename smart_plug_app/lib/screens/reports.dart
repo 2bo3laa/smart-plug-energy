@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Text;
+import 'package:url_launcher/url_launcher.dart';
 import '../core/api.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
@@ -62,6 +63,21 @@ class _ReportsScreenState extends State<ReportsScreen> {
         });
         toast(context, e.message, error: true);
       }
+    } finally {
+      if (mounted) setState(() => _busy = '');
+    }
+  }
+
+  /// Downloads the report as a PDF: the server gives a 5-minute link and the phone's browser downloads the file.
+  Future<void> _pdf(String period) async {
+    if (_busy.isNotEmpty) return;
+    setState(() => _busy = 'pdf-$period');
+    try {
+      final token = await Api.i.reportPdfToken(period, _lang);
+      final ok = await launchUrl(Uri.parse(Api.i.reportPdfUrl(token)), mode: LaunchMode.externalApplication);
+      if (!ok && mounted) toast(context, 'Could not open the download link', error: true);
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message, error: true);
     } finally {
       if (mounted) setState(() => _busy = '');
     }
@@ -142,6 +158,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           PrimaryButton('Send weekly report now', onTap: _busy.isEmpty ? () => _sendNow('weekly') : null, loading: _busy == 'weekly', outline: true, icon: Icons.send_rounded),
                           const SizedBox(height: 10),
                           PrimaryButton('Send monthly report now', onTap: _busy.isEmpty ? () => _sendNow('monthly') : null, loading: _busy == 'monthly', outline: true, icon: Icons.send_rounded),
+                          const SizedBox(height: 22),
+                          const SectionLabel('DOWNLOAD PDF'),
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 10),
+                            child: Text('The e-mailed reports also come with the same report as a PDF. Download it here any time.', style: TextStyle(fontSize: 11.5, color: C.text2, height: 1.5)),
+                          ),
+                          PrimaryButton('Download weekly PDF', onTap: _busy.isEmpty ? () => _pdf('weekly') : null, loading: _busy == 'pdf-weekly', icon: Icons.picture_as_pdf_rounded),
+                          const SizedBox(height: 10),
+                          PrimaryButton('Download monthly PDF', onTap: _busy.isEmpty ? () => _pdf('monthly') : null, loading: _busy == 'pdf-monthly', outline: true, icon: Icons.picture_as_pdf_rounded),
                           const Padding(
                             padding: EdgeInsets.only(top: 14),
                             child: Text('Estimates based on your plug readings, not an official bill.', style: TextStyle(fontSize: 11, color: C.text3, height: 1.5)),

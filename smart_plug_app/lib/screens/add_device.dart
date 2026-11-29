@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart' hide Text;
 import '../core/i18n.dart';
 import '../core/api.dart';
@@ -16,17 +17,30 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> with SingleTickerProv
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600))..repeat();
   List<ScanResult>? _found;
   String? _error;
+  Timer? _poll;
 
   @override
   void initState() {
     super.initState();
     _scan();
+    // keep looking: a plug that is switched on later shows up by itself
+    _poll = Timer.periodic(const Duration(seconds: 4), (_) => _refresh());
   }
 
   @override
   void dispose() {
+    _poll?.cancel();
     _c.dispose();
     super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final r = await Api.i.scan();
+      if (mounted) setState(() { _found = r; _error = null; });
+    } on ApiException catch (e) {
+      if (mounted && _found == null) setState(() => _error = e.message);
+    }
   }
 
   Future<void> _scan() async {
@@ -40,8 +54,8 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> with SingleTickerProv
     }
   }
 
-  Future<void> _setup(String? suggested) async {
-    final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => DeviceSetupScreen(suggestedName: suggested)));
+  Future<void> _setup(ScanResult f) async {
+    final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => DeviceSetupScreen(suggestedName: f.name, pairId: f.tempId)));
     if (ok == true && mounted) Navigator.pop(context, true);
   }
 
@@ -68,7 +82,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> with SingleTickerProv
               ),
             ),
             const SizedBox(height: 22),
-            Text(_found == null && _error == null ? 'Searching for nearby devices…' : (_error != null ? 'Scan failed' : tf('{n} device(s) found', {'n': _found!.length})),
+            Text(_found == null && _error == null ? 'Searching for nearby devices…' : (_error != null ? 'Scan failed' : (_found!.isEmpty ? 'No devices found yet' : tf('{n} device(s) found', {'n': _found!.length}))),
                 style: const TextStyle(fontSize: 13, color: C.text2)),
             const SizedBox(height: 18),
             Expanded(
@@ -81,7 +95,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> with SingleTickerProv
                             margin: const EdgeInsets.only(bottom: 10),
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                             radius: 14,
-                            onTap: () => _setup(f.name),
+                            onTap: () => _setup(f),
                             child: Row(children: [
                               Container(
                                 width: 38, height: 38,
@@ -101,12 +115,10 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> with SingleTickerProv
                           ),
                     ]),
             ),
-            GestureDetector(
-              onTap: () => _setup(null),
-              child: const Text.rich(TextSpan(style: TextStyle(fontSize: 13, color: C.text2), children: [
-                TextSpan(text: "Can't find your device? "),
-                TextSpan(text: 'Add manually', style: TextStyle(color: C.blue, fontWeight: FontWeight.w700)),
-              ])),
+            const Text(
+              'Plug it in and let it connect to Wi-Fi. It shows up here by itself.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5, color: C.text3, height: 1.5),
             ),
           ]),
         ),
