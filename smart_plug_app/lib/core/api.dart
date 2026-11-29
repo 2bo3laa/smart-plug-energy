@@ -35,7 +35,7 @@ class Api {
       if (u.host == 'localhost' || u.host == '127.0.0.1') return 'http://localhost:4000/api';
       return '${u.origin}/api';
     }
-    return 'http://smart-plug.runasp.net/api';
+    return 'https://smart-plug.runasp.net/api';
   }
 
   String baseUrl = defaultBaseUrl;
