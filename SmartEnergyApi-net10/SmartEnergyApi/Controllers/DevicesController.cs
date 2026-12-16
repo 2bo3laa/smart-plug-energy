@@ -285,7 +285,7 @@ public class DevicesController : ControllerBase
     // GET /api/devices/{id}/command  (ESP32 polls this to learn about a pending relay command - FR17)
     [AllowAnonymous]
     [HttpGet("{id:int}/command")]
-    public async Task<IActionResult> GetPendingCommand(int id, [FromHeader(Name = "X-Device-Key")] string? deviceKey)
+    public async Task<IActionResult> GetPendingCommand(int id, [FromHeader(Name = "X-Device-Key")] string? deviceKey, [FromQuery] bool? relay)
     {
         var device = await _db.Devices.FindAsync(id);
         if (device == null) return NotFound(new { error = "Device not found" });
@@ -296,6 +296,8 @@ public class DevicesController : ControllerBase
 
         device.LastSeenAt = DateTime.UtcNow;   // a poll also proves the device is alive
         device.IsOnline = true;
+        // The firmware reports the real relay state on every poll, so the app always matches the relay (unless a command is still waiting).
+        if (relay is bool relayOn && device.PendingRelayCommand == null) device.IsOn = relayOn;
         var command = device.PendingRelayCommand;
         device.PendingRelayCommand = null; // one-shot: cleared once the firmware has fetched it
         await _db.SaveChangesAsync();
