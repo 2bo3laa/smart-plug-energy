@@ -251,7 +251,7 @@ public class DevicesController : ControllerBase
     public async Task<IActionResult> IngestReading(int id, IngestReadingRequest req, [FromHeader(Name = "X-Device-Key")] string? deviceKey)
     {
         var device = await _db.Devices.Include(d => d.Thresholds).FirstOrDefaultAsync(d => d.Id == id);
-        if (device == null) return Unauthorized(new { error = "Invalid or missing device key" });   // deleted from the app: same 401 as a wrong key, so the plug clears its pairing
+        if (device == null) return NotFound(new { error = "Device not found" });
         if (string.IsNullOrEmpty(deviceKey) || deviceKey != device.DeviceKey)
         {
             return Unauthorized(new { error = "Invalid or missing device key" });
@@ -288,7 +288,7 @@ public class DevicesController : ControllerBase
     public async Task<IActionResult> GetPendingCommand(int id, [FromHeader(Name = "X-Device-Key")] string? deviceKey, [FromQuery] bool? relay)
     {
         var device = await _db.Devices.FindAsync(id);
-        if (device == null) return Unauthorized(new { error = "Invalid or missing device key" });   // deleted from the app: same 401 as a wrong key, so the plug clears its pairing
+        if (device == null) return NotFound(new { error = "Device not found" });
         if (string.IsNullOrEmpty(deviceKey) || deviceKey != device.DeviceKey)
         {
             return Unauthorized(new { error = "Invalid or missing device key" });
